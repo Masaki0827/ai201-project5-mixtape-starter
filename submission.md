@@ -1,5 +1,13 @@
 # Mixtape Bug Hunt Submission
 
+## AI Usage
+
+I used Codex mainly to understand the overview of the codebase before I started fixing bugs. I asked it to explain the roles of `app.py`, `models.py`, the route files, and the service files. It helped me understand the main flow of the application: a route receives an HTTP request, a service handles the business logic, and SQLAlchemy models read or change the database. I also used it to trace the rating and playlist flows so I could write the codebase map.
+
+During debugging, I first read the tests and relevant service functions myself. Then I asked Codex to explain smaller details that I was not sure about. For Issue #1, it explained that Python's `weekday()` returns 6 for Sunday. For Issue #4, it helped me compare `rate_song()` with `add_to_playlist()` and understand that the notification recipient should be the original song sharer, not the person rating the song. For Issue #5, it confirmed that the slice `songs[:-1]` removes the final list item.
+
+I did not accept the explanations without checking them. I verified Issue #1 with the Sunday streak test, Issue #4 with Flask shell and an in-memory database check, and Issue #5 with the playlist tests. I also ran the complete test suite after the fixes. One incomplete result was Issue #3: the description suggested duplicate search results, but its existing test passed in my SQLAlchemy environment. I did not assume the AI explanation was enough, so I chose bugs that I could reproduce clearly. Codex also helped me organize my notes into the required root cause analysis format, but I checked the final descriptions against the actual code and test results.
+
 ## Milestone 1: Codebase Map
 
 ### Main Files
