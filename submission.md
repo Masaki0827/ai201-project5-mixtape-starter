@@ -154,3 +154,21 @@ The `rate_song()` function created or updated a `Rating` and committed it, but i
 #### My Fix and Side-Effect Check
 
 After saving the rating, I added a call to `create_notification()` with the `song_rated` type. The notification is sent to `song.shared_by` and includes the rater's username, song title, and score. I also added the condition `song.shared_by != user_id`, so users do not receive notifications for rating their own songs. I checked that another user's rating creates exactly one notification for the original sharer and that a self-rating creates no additional notification. I also ran the full existing test suite. Eleven tests passed, and only the two playlist tests for the still-unfixed Issue #5 failed.
+
+### Issue #5: Last Song Is Missing from a Playlist
+
+#### How I Reproduced It
+
+I ran `pytest tests/test_playlists.py::test_playlist_returns_all_songs -v`. The test created an ordered playlist with five songs and called `get_playlist_songs()`. The function returned four songs instead of five, and Track 5 was missing.
+
+#### How I Found the Root Cause
+
+I started from `test_playlist_returns_all_songs()` in `tests/test_playlists.py`. The test calls `get_playlist_songs()`, so I followed it into `services/playlist_service.py`. The database query returned the songs in ascending position order, but the return statement converted `songs[:-1]` instead of `songs`. I checked the meaning of Python list slicing and confirmed that `[:-1]` always excludes the final item. AI helped me confirm the slice behavior, and the failing test showed that the missing item was always the last song.
+
+#### The Root Cause
+
+The database query correctly loaded all playlist songs, but the return statement used `songs[:-1]`. In Python, this slice begins at the first item and stops before the final item. Therefore, every non-empty playlist response dropped exactly one song: the song in the last position.
+
+#### My Fix and Side-Effect Check
+
+I changed the list comprehension to iterate over `songs` instead of `songs[:-1]`. This keeps the query's existing position order while returning every result. I ran all playlist tests to check a five-song playlist, song ordering, and an empty playlist. I also ran the complete test suite to make sure the other features still worked.
