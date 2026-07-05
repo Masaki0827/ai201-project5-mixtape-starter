@@ -37,7 +37,7 @@ When a user sends `POST /songs/<song_id>/rate`, the `rate()` function in `routes
 
 The service checks that the score is between 1 and 5 and confirms that the song and user exist. Then it queries the `Rating` model to check whether the same user already rated the same song. If a rating exists, it updates the score. If not, it creates a new `Rating` record. The database has a unique constraint for the combination of `user_id` and `song_id`, so one user cannot have two rating records for the same song. Finally, the service commits the change and the route returns the rating as JSON with status 201.
 
-In the current code, this flow saves the rating but does not create a notification for the person who shared the song. This connects to Issue #4.
+In the starter code, this flow saved the rating but did not create a notification for the person who shared the song. This connected to Issue #4.
 
 ### Data Flow: Adding a Song to a Playlist
 
@@ -116,3 +116,41 @@ Actual songs:   4
 ```
 
 The fifth and final song was missing, so the test failed and reproduced the reported issue.
+
+## Milestone 3: Root Cause Analysis
+
+### Issue #1: Listening Streak Resets on Sunday
+
+#### How I Reproduced It
+
+I ran `pytest tests/test_streaks.py::test_streak_increments_on_sunday -v`. The test called the streak function with Saturday and then Sunday as two consecutive listening dates. The expected streak was 2, but the actual streak was 1.
+
+#### How I Found the Root Cause
+
+I started from `test_streak_increments_on_sunday()` in `tests/test_streaks.py`. The test directly calls `update_listening_streak()`, so I followed that function into `services/streak_service.py`. I checked the values used by its consecutive-day condition. The difference between Saturday and Sunday was one day, but Python's `weekday()` returned 6 for Sunday. This made the additional `today.weekday() != 6` check false. I used AI to confirm how `weekday()` numbers the days, and then verified the behavior using the existing Sunday test.
+
+#### The Root Cause
+
+The function only increased the streak when `days_since_last == 1` and the current day was not Sunday. Because `datetime.weekday()` returns 6 for Sunday, every Saturday-to-Sunday update skipped the increment branch and entered the `else` branch. The `else` branch reset the streak to 1 even though the user listened on consecutive days.
+
+#### My Fix and Side-Effect Check
+
+I removed the Sunday exclusion and changed the condition to only check `days_since_last == 1`. Consecutive calendar days now increase the streak regardless of the weekday. I ran all tests in `tests/test_streaks.py` to check Sunday, a normal consecutive day, the same day, a skipped day, and a new user. All streak tests passed.
+
+### Issue #4: No Notification After Rating a Song
+
+#### How I Reproduced It
+
+I used the Flask shell to select a song and a user who was not the original sharer. I counted the sharer's notifications before and after calling `rate_song()` with a score of 5. The rating was saved, but the notification count did not increase.
+
+#### How I Found the Root Cause
+
+I started from `POST /songs/<song_id>/rate` in `routes/songs.py`. This route calls `rate_song()` in `services/notification_service.py`. I followed that function and saw that it validated and saved the rating, but returned without creating a notification. I compared it with `add_to_playlist()` in the same service. That function calls `create_notification()` for the original song sharer after another user adds the song to a playlist. This structural difference confirmed the missing step in the rating flow. AI helped me compare the two paths and identify the correct notification recipient, but I verified it with a controlled in-memory database check.
+
+#### The Root Cause
+
+The `rate_song()` function created or updated a `Rating` and committed it, but it never called `create_notification()`. As a result, the rating action completed successfully while no `Notification` record was created for the user identified by `song.shared_by`.
+
+#### My Fix and Side-Effect Check
+
+After saving the rating, I added a call to `create_notification()` with the `song_rated` type. The notification is sent to `song.shared_by` and includes the rater's username, song title, and score. I also added the condition `song.shared_by != user_id`, so users do not receive notifications for rating their own songs. I checked that another user's rating creates exactly one notification for the original sharer and that a self-rating creates no additional notification. I also ran the full existing test suite. Eleven tests passed, and only the two playlist tests for the still-unfixed Issue #5 failed.
